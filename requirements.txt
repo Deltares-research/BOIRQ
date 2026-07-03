@@ -1,0 +1,26 @@
+# BOI AI-Agent dependencies
+
+# DLLMForge (Deltares) — agentic core, LangGraph, LangChain
+# Installs langgraph, langchain, langchain-core, langchain-community, python-dotenv
+git+https://github.com/Deltares-research/DLLMForge.git
+
+# ── Model providers (install what you need) ───────────────────────────────────
+
+# Option A: Local open-source model via Ollama
+#   Install Ollama: https://ollama.com/download
+#   Pull a model:   ollama pull llama3.1
+langchain-ollama>=0.2.0
+
+# Option B: Deltares-hosted model or OpenAI (OpenAI-compatible API)
+#   Requires: DELTARES_API_KEY + DELTARES_BASE_URL  (or OPENAI_API_KEY)
+langchain-openai>=0.3.0
+
+# ── LangSmith tracing ────────────────────────────────────────────────────────
+# Set LANGSMITH_TRACING=true + LANGSMITH_API_KEY in .env to enable
+langsmith>=0.2.0
+
+# ── Optional: rich terminal output ───────────────────────────────────────────
+rich>=13.0.0
+
+# ── Streamlit web interface ───────────────────────────────────────────────────
+streamlit>=1.35.0
