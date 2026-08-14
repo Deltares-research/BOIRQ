@@ -1,0 +1,64 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boirq
+  namespace: services
+  labels:
+    app: boirq
+spec:
+  replicas: 10
+  selector:
+    matchLabels:
+      app: boirq
+  template:
+    metadata:
+      labels:
+        app: boirq
+    spec:
+      containers:
+        - name: boirq
+          image: containers.deltares.nl/dstability/boirq:latest
+          ports:
+            - containerPort: 8501
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boirq
+  namespace: services
+spec:
+  selector:
+    app: boirq
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8501
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boirq
+  namespace: services
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: internal-acme
+    external-dns.alpha.kubernetes.io/target: k8s-preprod-traefik.avi.directory.intra
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: boirq.k8s-preprod.directory.intra
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: boirq
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - boirq.k8s-preprod.directory.intra
+      secretName: boirq-tls

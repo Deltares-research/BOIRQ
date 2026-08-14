@@ -130,7 +130,7 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
         )
 
     @tool
-    def think(plan: str) -> str:
+    def think(plan: str | None = None, thought: str | None = None) -> str:
         """Record your reasoning and plan before executing any SQL queries.
 
         Call this FIRST — before any execute_hrd_sql or execute_boi_sql call —
@@ -138,18 +138,33 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
         information you expect to retrieve, and how the steps connect.
 
         Args:
-            plan: Natural-language explanation of your query plan.
+            plan: Canonical natural-language explanation of your query plan.
+            thought: Backward-compatible alias used by some model responses.
 
         Returns:
             The plan text, echoed back for the record.
         """
-        return plan
+        resolved = plan if plan is not None else thought
+        if resolved is None or not str(resolved).strip():
+            raise ValueError("A non-empty 'plan' or 'thought' argument is required.")
+        return str(resolved).strip()
 
-    def _run_select(db_path: str, query: str, label: str) -> str:
-        """Shared SELECT execution logic used by both SQL tools."""
-        stripped = query.strip().rstrip(";")
+    def _split_statements(query: str) -> list[str]:
+        """Split complete SQLite statements without splitting quoted semicolons."""
+        statements = []
+        current = ""
+        for character in query.strip():
+            current += character
+            if character == ";" and sqlite3.complete_statement(current):
+                statements.append(current.strip().rstrip(";"))
+                current = ""
+        if current.strip():
+            statements.append(current.strip().rstrip(";"))
+        return statements
 
-        tokens = stripped.split()
+    def _validate_select(statement: str) -> str | None:
+        """Return an error message unless a statement is a safe SELECT."""
+        tokens = statement.split()
         if not tokens:
             return "ERROR: Empty query submitted."
 
@@ -161,55 +176,72 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
                 "Rewrite as a SELECT statement."
             )
 
-        query_lower = f" {stripped.lower()} "
-        for kw in _BLOCKED:
-            if f" {kw} " in query_lower or f" {kw}\n" in query_lower:
+        query_lower = f" {statement.lower()} "
+        for keyword in _BLOCKED:
+            if f" {keyword} " in query_lower or f" {keyword}\n" in query_lower:
                 return (
-                    f"ERROR: Forbidden keyword '{kw.upper()}' detected. "
+                    f"ERROR: Forbidden keyword '{keyword.upper()}' detected. "
                     "Only read-only SELECT queries are allowed."
                 )
+        return None
+
+    def _run_select(db_path: str, query: str, label: str) -> str:
+        """Run one or more read-only SELECT statements and format their results."""
+        statements = _split_statements(query)
+        if not statements:
+            return "ERROR: Empty query submitted."
+
+        for statement_number, statement in enumerate(statements, 1):
+            validation_error = _validate_select(statement)
+            if validation_error:
+                return f"Statement {statement_number}: {validation_error}"
 
         try:
             conn = sqlite3.connect(db_path)
             conn.execute("PRAGMA query_only = ON")
             conn.row_factory = sqlite3.Row
+            result_sections = []
+            for statement_number, statement in enumerate(statements, 1):
+                cursor = conn.execute(statement)
+                rows = cursor.fetchmany(MAX_ROWS)
 
-            cursor = conn.execute(stripped)
-            rows = cursor.fetchmany(MAX_ROWS)
-            conn.close()
+                if not rows:
+                    result = f"Query returned 0 rows.\n\nExecuted SQL:\n{statement}"
+                else:
+                    headers = list(rows[0].keys())
+                    col_widths = [
+                        max(len(header), max(len(str(row[header])) for row in rows))
+                        for header in headers
+                    ]
 
-            if not rows:
-                return f"Query returned 0 rows.\n\nExecuted SQL:\n{stripped}"
+                    def fmt_row(row) -> str:
+                        return " | ".join(
+                            str(row[header]).ljust(col_widths[index])
+                            for index, header in enumerate(headers)
+                        )
 
-            headers = list(rows[0].keys())
-            col_widths = [
-                max(len(h), max(len(str(r[h])) for r in rows))
-                for h in headers
-            ]
-
-            def fmt_row(row) -> str:
-                return " | ".join(
-                    str(row[h]).ljust(col_widths[i])
-                    for i, h in enumerate(headers)
+                    header_line = " | ".join(
+                        header.ljust(col_widths[index])
+                        for index, header in enumerate(headers)
+                    )
+                    separator = "-+-".join("-" * width for width in col_widths)
+                    result_block = "\n".join(
+                        [header_line, separator] + [fmt_row(row) for row in rows]
+                    )
+                    count_note = (
+                        f"(first {MAX_ROWS} rows shown — there may be more)"
+                        if len(rows) == MAX_ROWS
+                        else f"({len(rows)} row{'s' if len(rows) != 1 else ''})"
+                    )
+                    result = (
+                        f"Results {count_note}:\n{result_block}\n\n"
+                        f"Executed SQL:\n{statement}"
+                    )
+                result_sections.append(
+                    f"Statement {statement_number}:\n{result}"
+                    if len(statements) > 1 else result
                 )
-
-            header_line = " | ".join(h.ljust(col_widths[i]) for i, h in enumerate(headers))
-            separator = "-+-".join("-" * w for w in col_widths)
-            data_lines = [fmt_row(r) for r in rows]
-
-            result_block = "\n".join([header_line, separator] + data_lines)
-            n = len(rows)
-            count_note = (
-                f"(first {MAX_ROWS} rows shown — there may be more)"
-                if n == MAX_ROWS
-                else f"({n} row{'s' if n != 1 else ''})"
-            )
-
-            return (
-                f"Results {count_note}:\n"
-                f"{result_block}\n\n"
-                f"Executed SQL:\n{stripped}"
-            )
+            return "\n\n".join(result_sections)
 
         except sqlite3.OperationalError as exc:
             msg = str(exc)
@@ -231,14 +263,17 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
                             f"Fix: rewrite the query to use only HRD tables. "
                             f"Use HRDLocations.Name IN (...) to filter by location name — "
                             f"do NOT join to BOI tables.\n\n"
-                            f"Executed SQL:\n{stripped}"
+                            f"Executed SQL:\n{query.strip()}"
                         )
-            return f"SQL ERROR: {msg}\n\nExecuted SQL:\n{stripped}"
+            return f"SQL ERROR: {msg}\n\nExecuted SQL:\n{query.strip()}"
         except Exception as exc:
             return f"ERROR executing query: {exc}"
+        finally:
+            if "conn" in locals():
+                conn.close()
 
     @tool
-    def execute_hrd_sql(query: str) -> str:
+    def execute_hrd_sql(query: str | None = None, sql: str | None = None) -> str:
         """Execute a read-only SELECT query against the HRD input database
         (Hydra Ring Database: HRDLocations, HydroDynamicData, HydroDynamicInputData,
         HydroDynamicResultData, ClosingSituations, HRDWindDirections, etc.).
@@ -246,18 +281,23 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
         Use this tool for questions about raw Hydra-NL simulation inputs and
         computed water levels (ZWL).
 
-        IMPORTANT: Only SELECT statements are accepted.
+        IMPORTANT: Only SELECT statements are accepted. Multiple SELECT statements
+        may be separated by semicolons; each is validated and executed separately.
 
         Args:
-            query: A valid SQL SELECT statement against HRD tables (no prefix needed).
+            query: Canonical SQL SELECT statement against HRD tables (no prefix needed).
+            sql: Backward-compatible alias used by some model responses.
 
         Returns:
             Formatted query results (up to 50 rows) and the executed SQL.
         """
-        return _run_select(_hrd_db_path, query, "HRD")
+        resolved = query if query is not None else sql
+        if resolved is None or not str(resolved).strip():
+            raise ValueError("A non-empty 'query' or 'sql' argument is required.")
+        return _run_select(_hrd_db_path, str(resolved).strip(), "HRD")
 
     @tool
-    def execute_boi_sql(query: str) -> str:
+    def execute_boi_sql(query: str | None = None, sql: str | None = None) -> str:
         """Execute a read-only SELECT query against the BOI output database
         (probabilistic results: locaties, waterstanden, illustratiepunten,
         hoofdillustratiepunten, percentielen, percentielen_per_windrichting,
@@ -266,16 +306,21 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
         Use this tool for questions about design water levels, return periods,
         dominant scenarios, and exceedance frequencies.
 
-        IMPORTANT: Only SELECT statements are accepted.
+        IMPORTANT: Only SELECT statements are accepted. Multiple SELECT statements
+        may be separated by semicolons; each is validated and executed separately.
         Table names need NO prefix — use  locaties, waterstanden, etc. directly.
 
         Args:
-            query: A valid SQL SELECT statement against BOI output tables.
+            query: Canonical SQL SELECT statement against BOI output tables.
+            sql: Backward-compatible alias used by some model responses.
 
         Returns:
             Formatted query results (up to 50 rows) and the executed SQL.
         """
-        return _run_select(_boi_db_path, query, "BOI")
+        resolved = query if query is not None else sql
+        if resolved is None or not str(resolved).strip():
+            raise ValueError("A non-empty 'query' or 'sql' argument is required.")
+        return _run_select(_boi_db_path, str(resolved).strip(), "BOI")
 
     @tool
     def find_location(

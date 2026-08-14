@@ -18,11 +18,19 @@ pip install -r requirements.txt
 
 ### 2. Configure environment
 
-Copy `.env` and fill in the credentials for your chosen model provider:
+For a local Ollama model, install Ollama, pull a model, then create a `.env.local` file:
 
 ```bash
-cp .env .env.local
+ollama pull gemma3:latest
 ```
+
+```env
+BOI_MODEL_PROVIDER=ollama
+BOI_MODEL_NAME=gemma3:latest
+```
+
+The Ollama server normally starts with the desktop app. To start it manually, run `ollama serve`.
+For a remote provider, add its credentials to `.env.local` instead.
 
 | Variable | Description |
 |---|---|
@@ -50,12 +58,16 @@ streamlit run src/agent/app.py
 
 The app auto-initialises with the defaults below — just start asking questions.
 
+The sidebar's **Download conversation as PDF** button exports the current full
+transcript, including agent plans, SQL queries, and query results. It is
+enabled after the conversation contains at least one message.
+
 **Default settings** (set in `run_agent.py` and `app.py`):
 
 | Setting | Value |
 |---|---|
-| Provider | `deltares` |
-| Model | `qwen3:latest` |
+| Provider | `ollama` |
+| Model | `gemma3:latest` |
 | Temperature | `0.1` |
 | Max tool iterations | `8` |
 | HRD database | `data/testset VOW AI BER/B2035_Benedenrijn_aslocaties_v01bs.sqlite` |

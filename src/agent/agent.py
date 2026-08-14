@@ -117,10 +117,21 @@ class _SingleActionLLM(BaseChatModel):
     def _identifying_params(self) -> dict:
         return getattr(self.inner, "_identifying_params", {})
 
+load_dotenv(".env.local")
 load_dotenv()
 
 # ── Providers that require text-based JSON tool routing ───────────────────────
 _TEXT_ROUTING_PROVIDERS = {"deltares", "ollama"}
+
+
+def get_default_model_name(provider: str) -> str | None:
+    """Return the provider-specific model or deployment configured in the environment."""
+    if provider.lower() == "azure-openai":
+        return os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
+    if provider.lower() == "openai":
+        return os.getenv("OPENAI_MODEL_NAME", "gpt-4o")
+    return os.getenv("BOI_MODEL_NAME", "gemma3:latest")
+
 
 # ── Example queries to seed the system prompt ────────────────────────────────
 _EXAMPLE_QUERIES = """\
@@ -247,6 +258,29 @@ Example 9 — maximum simulated water level (ZWL) per location (HRD only):
   ORDER BY max_zwl_m_nap DESC;
   -- NOTE: HRDLocations does NOT link directly to HydroDynamicResultData.
   --       Always go through HydroDynamicData: HRDLocations → HydroDynamicData → HydroDynamicResultData.
+
+Example 10 — high wind speed at a closed barrier:
+  SELECT loc.Name, cs.Description AS barrier_status, wd.Direction AS wind_deg,
+        inp3.Value AS windspeed_ms, inp1.Value AS discharge_rijn_m3s,
+        inp4.Value AS sealevel_hvh_m_nap, res.Value AS waterlevel_m_nap
+  FROM HydroDynamicData hdd
+  JOIN HRDLocations loc ON hdd.HRDLocationId = loc.HRDLocationId
+  JOIN ClosingSituations cs ON hdd.ClosingSituationId = cs.ClosingSituationId
+  JOIN HRDWindDirections wd ON hdd.HRDWindDirectionId = wd.HRDWindDirectionId
+  JOIN HydroDynamicInputData inp1 ON hdd.HydroDynamicDataId = inp1.HydroDynamicDataId
+      AND inp1.HRDInputColumnId = 1
+  JOIN HydroDynamicInputData inp3 ON hdd.HydroDynamicDataId = inp3.HydroDynamicDataId
+      AND inp3.HRDInputColumnId = 3
+  JOIN HydroDynamicInputData inp4 ON hdd.HydroDynamicDataId = inp4.HydroDynamicDataId
+      AND inp4.HRDInputColumnId = 4
+  JOIN HydroDynamicResultData res ON hdd.HydroDynamicDataId = res.HydroDynamicDataId
+      AND res.HRDResultColumnId = 1
+  WHERE loc.Name = 'as_0031_GK_km0004'
+    AND hdd.ClosingSituationId = 2  -- closed barrier
+    AND wd.Direction = 270          -- West
+    AND inp3.Value BETWEEN 39.0 AND 45.0
+  ORDER BY res.Value DESC
+  LIMIT 20;
 """
 
 
@@ -301,6 +335,13 @@ Full pattern:
 Wind directions in degrees: N=360, NNE=22.5, NE=45, ENE=67.5, E=90,
   ESE=112.5, SE=135, SSE=157.5, S=180, SSW=202.5, SW=225, WSW=247.5,
   W=270, WNW=292.5, NW=315, NNW=337.5.
+
+Barrier status mapping is fixed and must be filtered using hdd.ClosingSituationId:
+    open, open barrier, opened, geopend, Geopend = 1
+    closed, closed barrier, gesloten, Gesloten = 2
+Use cs.Description only to display the returned status. Do NOT filter cs.Description
+with a guessed or translated label. If a status value is genuinely unknown, first query
+ClosingSituations to inspect the stored values.
 
 ═════════════════════════════════════════════════════════
 BOI OUTPUT — TWO-STEP QUERY PATTERN
@@ -361,7 +402,31 @@ RULES
 15. For cross-database questions: execute_boi_sql first to get key values
     (discharge, sea level, water level), then use those numeric values as
     BETWEEN filter ranges in a follow-up execute_hrd_sql call.
-16. *** CRITICAL — ONE ACTION PER RESPONSE ***
+16. EVERY RESULT ROW MUST BE SELF-IDENTIFYING — always retrieve the complete view.
+    a. Before running a SELECT, ask yourself: do the WHERE filters uniquely identify
+       each row? Inspect the table's columns in the schema above. Any column that is
+       NOT fixed by the WHERE clause and NOT in the SELECT list can silently produce
+       several rows that look identical. Add every such column to the SELECT list and
+       to ORDER BY, so each row states the conditions it belongs to.
+       Do this on your own initiative — never ask the user which category they meant,
+       and never drop a category to make the result smaller.
+    b. Also include the companion measurement columns the user implicitly expects.
+       Example: "what are the water levels at location as_0031_GK_km0004 for wind
+       direction West, closed barrier situation, and discharge of 10000?" — the result
+       table should also carry the wind speed and sea level values.
+    c. After the query returns, check the shape of the result. If there are more rows
+       than the distinct keys the user asked about, and no selected column separates
+       the duplicates, do NOT answer with those ambiguous numbers: re-run the query
+       with the missing distinguishing column(s) added.
+    d. Report multi-row results as a markdown table whose headers are the selected
+       columns, one row per database row. NEVER merge several rows into a single
+       bullet with comma-separated values — that destroys the row identity.
+17. Translate barrier wording to hdd.ClosingSituationId before writing the query:
+    use 1 for open/geopend and 2 for closed/gesloten. Never guess a
+    cs.Description value. For an approximate numeric request, use an inclusive
+    BETWEEN range; when the requested wind speed is about 40 m/s, start with
+    inp3.Value BETWEEN 39.0 AND 45.0 unless the user supplied a different range.
+18. *** CRITICAL — ONE ACTION PER RESPONSE ***
     Every response must contain EXACTLY ONE JSON object — either a single tool
     call OR a final_answer.  NEVER output multiple JSON objects in one response.
     NEVER combine a tool call and a final_answer in the same response.
@@ -466,9 +531,9 @@ class BOIAgent:
             )
         )
         self.model_provider = (
-            model_provider or os.getenv("BOI_MODEL_PROVIDER", "deltares")
+            model_provider or os.getenv("BOI_MODEL_PROVIDER", "ollama")
         ).lower()
-        self.model_name = model_name or os.getenv("BOI_MODEL_NAME")
+        self.model_name = model_name or get_default_model_name(self.model_provider)
 
         # Build schema-enriched system prompt at construction time
         domain_knowledge_path = str(Path(__file__).parent / "domain_knowledge.md")
@@ -525,7 +590,7 @@ class BOIAgent:
             from langchain_ollama import ChatOllama
 
             return ChatOllama(
-                model=self.model_name or os.getenv("OLLAMA_MODEL", "llama3.1"),
+                model=self.model_name or os.getenv("OLLAMA_MODEL", "gemma3:latest"),
                 temperature=temperature,
             )
 
@@ -578,16 +643,44 @@ class BOIAgent:
         messages = result["messages"]
         return self._parse_messages(messages)
 
-    def stream(self, question: str) -> None:
+    def stream(
+        self,
+        question: str,
+        conversation_history: list[tuple[str, str]] | None = None,
+    ) -> tuple[str, list[dict]]:
         """
-        Process a question with streaming output to stdout.
+        Process a question with streaming output to stdout and return its result.
 
-        Uses SimpleAgent.process_query which pretty-prints each step.
+        The final streamed state is parsed with the same logic as ``ask``.
 
         Args:
             question: Natural-language question.
+            conversation_history: Completed ``(question, answer)`` turns to
+                include before the current question.
+
+        Returns:
+            Tuple of (answer_text, steps), matching ``ask``.
         """
-        self._agent.process_query(question, stream=True)
+        messages = []
+        for previous_question, previous_answer in conversation_history or []:
+            messages.extend([
+                ("user", previous_question),
+                ("assistant", previous_answer),
+            ])
+        messages.append(("user", question))
+
+        final_messages = None
+        for chunk in self._agent.app.stream(
+            {"messages": messages}, stream_mode="values"
+        ):
+            final_messages = chunk["messages"]
+            final_messages[-1].pretty_print()
+            print()
+
+        if final_messages is None:
+            return "", []
+        return self._parse_messages(final_messages)
+        
 
     def run_interactive(self) -> None:
         """Start an interactive question-answer loop in the terminal."""
@@ -607,11 +700,13 @@ class BOIAgent:
             steps:  Ordered list of step dicts:
                       think        → {"type": "think", "content": str}
                       execute_*_sql → {"type": str, "sql": str, "results": str}
+                      get_schema/find_location → {"type": str, "content": str}
         """
         answer = ""
         steps: list[dict] = []
 
         _SQL_TOOLS = {"execute_hrd_sql", "execute_boi_sql"}
+        _DISPLAY_TOOLS = {"get_schema", "find_location"}
 
         # ── Collect steps from the message chain ─────────────────────────────
         for msg in messages:
@@ -629,15 +724,17 @@ class BOIAgent:
                         steps.append({"type": tool_name, "results": parts[0].strip(), "sql": parts[1].strip()})
                     else:
                         steps.append({"type": tool_name, "results": content, "sql": ""})
+                elif tool_name in _DISPLAY_TOOLS:
+                    steps.append({"type": tool_name, "content": content})
 
             # Text routing: HumanMessage "Tool '<name>' result: ..."
             if msg_type == "human" and isinstance(content, str):
-                for tname in ("think", "execute_hrd_sql", "execute_boi_sql"):
+                for tname in ("think", "get_schema", "find_location", "execute_hrd_sql", "execute_boi_sql"):
                     marker = f"Tool '{tname}' result:"
                     if marker in content:
                         tool_result = content.split(marker, 1)[-1].strip()
-                        if tname == "think":
-                            steps.append({"type": "think", "content": tool_result})
+                        if tname in {"think", "get_schema", "find_location"}:
+                            steps.append({"type": tname, "content": tool_result})
                         else:
                             if "Executed SQL:" in tool_result:
                                 parts = tool_result.split("Executed SQL:", 1)

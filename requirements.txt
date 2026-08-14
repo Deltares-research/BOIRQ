@@ -24,3 +24,6 @@ rich>=13.0.0
 
 # ── Streamlit web interface ───────────────────────────────────────────────────
 streamlit>=1.35.0
+
+# ── Conversation PDF export ───────────────────────────────────────────────────
+reportlab>=4.0.0

@@ -114,9 +114,9 @@ Aggregated percentile values of key hydraulic parameters (Rhine discharge, sea w
 | `percentiel_id` | INTEGER PK | Auto-incrementing primary key. |
 | `locatie_id` | INTEGER FK → `locaties` | The location these percentiles belong to. |
 | `terugkeertijd_jaar` | INTEGER | Return period in years. |
-| `parameter` | TEXT | The hydraulic parameter: `rijnafvoer_m3s`, `zeewaterstand_m_nap`, or `windsnelheid_ms`. |
+| `parameter` | TEXT | The hydraulic parameter: `rijnafvoer`, `zeewaterstand`, or `windsnelheid`. |
 | `percentiel` | INTEGER | Percentile level: `5`, `10`, `25`, `50`, `75`, `90`, or `95`. |
-| `kering_categorie` | TEXT | Barrier aggregation category: `open_dicht` (combined), `open` (open barrier only), or `dicht` (closed barrier only). |
+| `kering_categorie` | TEXT | Barrier aggregation category: `open+dicht` (combined), `open` (open barrier only), or `dicht` (closed barrier only). |
 | `waarde` | REAL | The parameter value at this percentile (units depend on `parameter`). |
 
 ---
@@ -130,7 +130,7 @@ Percentile values of sea water level and wind speed broken down per wind directi
 | `pwr_id` | INTEGER PK | Auto-incrementing primary key. |
 | `locatie_id` | INTEGER FK → `locaties` | The location these percentiles belong to. |
 | `terugkeertijd_jaar` | INTEGER | Return period in years. |
-| `parameter` | TEXT | The parameter: `zeewaterstand_m_nap` or `windsnelheid_ms`. |
+| `parameter` | TEXT | The parameter: `zeewaterstand` or `windsnelheid`. |
 | `kering_categorie` | TEXT | Barrier category: `onafhankelijk` (independent of barrier status), `geopend` (open barrier), or `gesloten` (closed barrier). |
 | `windrichting` | TEXT | Wind direction (compass point in Dutch notation, same 16-point compass as `illustratiepunten`). |
 | `windrichting_bijdrage_pct` | REAL | Contribution of this wind direction to the total exceedance frequency as a percentage (the "percentage" row in the HTML tables). |
