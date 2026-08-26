@@ -56,6 +56,45 @@ python run_agent.py
 streamlit run src/agent/app.py
 ```
 
+**MCP server for external agents:**
+
+```bash
+python -m src.agent.mcp_server
+```
+
+The MCP server is also registered for VS Code in `.vscode/mcp.json`. It exposes
+the BOIRQ query tools, schema resources, domain documentation, and the steering
+prompt. Client agents should load `boirq://prompts/system` or call
+`get_boirq_instructions` before answering BOIRQ questions. For Microsoft 365
+Copilot-style integrations, put the same prompt in the agent instructions or
+declarative-agent manifest when that integration surface supports it.
+
+Set `BOIRQ_REQUIRE_INSTRUCTIONS_ACK=true` to make SQL tools require the current
+`instructions_version` returned by `get_boirq_instructions`. This gives hosted
+clients a recoverable failure mode if they discover the tools without first
+loading the BOIRQ steering prompt.
+
+### Microsoft Entra authentication
+
+For a remote deployment, set these variables to require Microsoft Entra ID v2
+access tokens on the Streamable HTTP MCP endpoint:
+
+```env
+BOIRQ_MCP_TRANSPORT=streamable-http
+BOIRQ_MCP_HOST=0.0.0.0
+BOIRQ_MCP_PORT=8000
+BOIRQ_ENTRA_TENANT_ID=<tenant-id>
+BOIRQ_ENTRA_AUDIENCE=api://<mcp-app-registration-client-id>
+BOIRQ_MCP_RESOURCE_URL=https://<public-mcp-host>/mcp
+BOIRQ_MCP_REQUIRED_SCOPES=boirq.read
+```
+
+The token must be issued by the configured tenant, target the configured
+audience, and contain the configured scopes. `Dockerfile.mcp` builds the MCP
+HTTP image; the normal `Dockerfile` continues to run Streamlit. Register an
+Entra app for the MCP resource, expose a delegated scope such as `boirq.read`,
+and grant Copilot Studio consent to that scope through its OAuth connection.
+
 The app auto-initialises with the defaults below — just start asking questions.
 
 The sidebar's **Download conversation as PDF** button exports the current full
@@ -89,19 +128,61 @@ enabled after the conversation contains at least one message.
 
 ## Architecture
 
+The workflow has two phases: an ETL phase that prepares the BOI database, and a
+runtime phase that answers natural-language questions. In the deployed setup,
+the runtime phase is served by Streamlit in Kubernetes.
+
+### High-level workflow
+
+```mermaid
+flowchart LR
+     DATA["Hydraulic data"] --> DB["Structured databases"]
+     USER["User question"] --> AI["BOI AI agent"]
+     DB --> AI
+     AI --> ANSWER["Clear answer<br/>with data and reasoning"]
 ```
-User question (natural language)
-       │
-       ▼
-  BOIAgent  (src/agent/agent.py)
-       │
-       └─► dllmforge.SimpleAgent (LangGraph StateGraph)
-                   │
-                   ├─ execute_hrd_sql ──► HRD SQLite database (read-only)
-                   └─ execute_boi_sql ──► BOI output SQLite database (read-only)
-       │
-       ▼
-  Answer + reasoning steps + executed SQL
+
+### Detailed technical workflow
+
+```mermaid
+flowchart TD
+     subgraph PREP["Data preparation - run when rebuilding the BOI database"]
+          SRC["Hydra-NL source data<br/>uitvoer.html, hfreq.txt, invoer.hyd"]
+          PARSE["Parsers<br/>src/database_creator/parsers.py"]
+          ETL["ETL pipeline<br/>src/database_creator/etl.py"]
+          BOI[("BOI output SQLite<br/>data/boi_output.sqlite")]
+          SRC --> PARSE --> ETL --> BOI
+     end
+
+     subgraph DEPLOY["Deployed runtime"]
+          USER["User"] --> ING["Ingress"] --> SVC["Kubernetes Service"]
+          SVC --> APP["Streamlit app<br/>src/agent/app.py"]
+          APP --> AGENT["BOIAgent<br/>src/agent/agent.py"]
+          AGENT --> GRAPH["dllmforge SimpleAgent<br/>LangGraph workflow"]
+          GRAPH --> MODEL["Configured chat model<br/>Azure OpenAI, OpenAI, Ollama, or Deltares"]
+          MODEL --> GRAPH
+          GRAPH --> PLAN["Plan and tool actions"]
+          PLAN --> LOCATION["Optional location lookup"]
+          PLAN --> SCHEMA["Refresh dual database schema"]
+          PLAN --> SQL["Generate SELECT query"]
+          LOCATION --> SQL
+          SCHEMA --> SQL
+          SQL --> VALIDATE["Validate read-only SQL<br/>SELECT only, max 50 rows"]
+          VALIDATE --> HRD[("HRD SQLite<br/>raw Hydra-NL simulations")]
+          VALIDATE --> BOI
+          HRD --> RESULTS["Query results"]
+          BOI --> RESULTS
+          RESULTS --> GRAPH
+          GRAPH --> ANSWER["Answer + reasoning steps<br/>+ executed SQL"]
+          ANSWER --> APP
+          APP --> USER
+          APP -.-> PDF["Optional PDF export"]
+          ANSWER -.-> PDF
+          AGENT -.-> VIZ["Optional visualization<br/>plot or map"]
+          RESULTS -.-> VIZ
+     end
+
+     BOI -.-> AGENT
 ```
 
 **Provider routing modes:**

@@ -133,6 +133,56 @@ def get_default_model_name(provider: str) -> str | None:
     return os.getenv("BOI_MODEL_NAME", "gemma3:latest")
 
 
+def create_llm(
+    model_provider: str | None = None,
+    model_name: str | None = None,
+    temperature: float = 0.1,
+):
+    """Instantiate the LangChain chat model for the given provider."""
+    provider = (model_provider or os.getenv("BOI_MODEL_PROVIDER", "ollama")).lower()
+    name = model_name or get_default_model_name(provider)
+
+    if provider == "deltares":
+        from dllmforge.LLMs.Deltares_LLMs import DeltaresOllamaLLM
+
+        return DeltaresOllamaLLM(
+            base_url="https://chat-api.directory.intra", model_name=name
+        )
+
+    if provider == "ollama":
+        from langchain_ollama import ChatOllama
+
+        return ChatOllama(
+            model=name or os.getenv("OLLAMA_MODEL", "gemma3:latest"),
+            temperature=temperature,
+        )
+
+    if provider == "azure-openai":
+        from langchain_openai import AzureChatOpenAI
+
+        return AzureChatOpenAI(
+            azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
+            api_key=os.getenv("AZURE_OPENAI_API_KEY"),
+            azure_deployment=name or os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME"),
+            api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-01"),
+            temperature=temperature,
+        )
+
+    if provider == "openai":
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            api_key=os.getenv("OPENAI_API_KEY"),
+            model=name or os.getenv("OPENAI_MODEL_NAME", "gpt-4o"),
+            temperature=temperature,
+        )
+
+    raise ValueError(
+        f"Unknown model_provider '{provider}'. "
+        "Choose from: deltares, ollama, azure-openai, openai."
+    )
+
+
 # ── Example queries to seed the system prompt ────────────────────────────────
 _EXAMPLE_QUERIES = """\
 Example 1 — all water levels for one location, open barrier, westerly wind:
@@ -579,46 +629,7 @@ class BOIAgent:
 
     def _create_llm(self, temperature: float):
         """Instantiate the appropriate LangChain LLM object."""
-
-        if self.model_provider == "deltares":
-            from dllmforge.LLMs.Deltares_LLMs import DeltaresOllamaLLM
-            return DeltaresOllamaLLM(
-                base_url="https://chat-api.directory.intra", model_name=self.model_name
-            )
-
-        if self.model_provider == "ollama":
-            from langchain_ollama import ChatOllama
-
-            return ChatOllama(
-                model=self.model_name or os.getenv("OLLAMA_MODEL", "gemma3:latest"),
-                temperature=temperature,
-            )
-
-        if self.model_provider == "azure-openai":
-            from langchain_openai import AzureChatOpenAI
-
-            return AzureChatOpenAI(
-                azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
-                api_key=os.getenv("AZURE_OPENAI_API_KEY"),
-                azure_deployment=self.model_name
-                    or os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME"),
-                api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-01"),
-                temperature=temperature,
-            )
-
-        if self.model_provider == "openai":
-            from langchain_openai import ChatOpenAI
-
-            return ChatOpenAI(
-                api_key=os.getenv("OPENAI_API_KEY"),
-                model=self.model_name or os.getenv("OPENAI_MODEL_NAME", "gpt-4o"),
-                temperature=temperature,
-            )
-
-        raise ValueError(
-            f"Unknown model_provider '{self.model_provider}'. "
-            "Choose from: deltares, ollama, azure-openai, openai."
-        )
+        return create_llm(self.model_provider, self.model_name, temperature)
 
     # ── Public API ───────────────────────────────────────────────────────────
 

@@ -25,5 +25,18 @@ rich>=13.0.0
 # ── Streamlit web interface ───────────────────────────────────────────────────
 streamlit>=1.35.0
 
+# ── Model Context Protocol server ─────────────────────────────────────────────
+mcp>=2.0.0
+PyJWT>=2.8.0
+
 # ── Conversation PDF export ───────────────────────────────────────────────────
 reportlab>=4.0.0
+
+# ── Local vector search for RAG indexing ──────────────────────────────────────
+faiss-cpu>=1.8.0
+
+# ── Visualization rendering support (the deep-agent package is incompatible
+#    with DLLMForge's LangChain version and is not part of the web deployment)
+plotly>=5.20.0
+folium>=0.16.0
+pyproj>=3.6.0

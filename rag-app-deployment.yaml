@@ -18,7 +18,30 @@ spec:
     spec:
       containers:
         - name: boirq
-          image: containers.deltares.nl/dstability/boirq:latest
+          image: containers.deltares.nl/dstability/boirq@sha256:5587078c8a3d3609a994457f3a47b1fff0e95ef5d76e3c0c079a4f87239c3f82
+          env:
+            - name: BOI_MODEL_PROVIDER
+              value: azure-openai
+            - name: AZURE_OPENAI_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-azure-openai
+                  key: AZURE_OPENAI_ENDPOINT
+            - name: AZURE_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-azure-openai
+                  key: AZURE_OPENAI_API_KEY
+            - name: AZURE_OPENAI_DEPLOYMENT_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-azure-openai
+                  key: AZURE_OPENAI_DEPLOYMENT_NAME
+            - name: AZURE_OPENAI_API_VERSION
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-azure-openai
+                  key: AZURE_OPENAI_API_VERSION
           ports:
             - containerPort: 8501
 ---

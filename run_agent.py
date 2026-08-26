@@ -21,11 +21,34 @@ load_dotenv()
 
 from agent.utils import generate_uid, init_langsmith_session
 
-
 def main():
+    parser = argparse.ArgumentParser(description="Run the BOI Text-to-SQL agent.")
+    parser.add_argument(
+        "--visualize",
+        action="store_true",
+        help="Choose and save a visualization for each question when possible.",
+    )
+    parser.add_argument("--question", help="Run one question instead of the built-in list.")
+    args = parser.parse_args()
+
+    if args.visualize:
+        try:
+            from agent.visualizer import (
+                build_visualization,
+                create_visualization_agent,
+                render_map,
+                render_plot,
+            )
+        except ImportError as exc:
+            raise SystemExit(
+                "Visualization requires a separate environment with a compatible "
+                "deepagents installation."
+            ) from exc
+
     from agent import BOIAgent
     from agent.agent import get_default_model_name
     db = "data/testset VOW AI BER/B2035_Benedenrijn_aslocaties_v01bs.sqlite"
+    boi_db = "data/boi_output.sqlite"
     provider = os.getenv("BOI_MODEL_PROVIDER", "ollama")
     model = get_default_model_name(provider)
     temperature = 0.1
@@ -53,6 +76,8 @@ def main():
         "what is the water level statistics close to Rotterdam?",
         "what is the design point that corresponds to this water level and return period at this location?",
     ]
+    if args.question:
+        questions = [args.question]
     answers = {}
     conversation_history = []
     uid = generate_uid()
@@ -65,6 +90,9 @@ def main():
         model_name=model,
         temperature=temperature,
         max_tool_iterations=100,
+    )
+    viz_agent = (
+        create_visualization_agent(boi_db, provider, model) if args.visualize else None
     )
     for question in questions:
         print("Initializing BOI agent — loading schema...")
@@ -99,6 +127,31 @@ def main():
                     convo.append(f"Results:\n{step['results']}\n")
         print(f"Answer:\n{answer}\n")
         convo.append(f"Answer:\n{answer}\n")
+
+        
+        visualization_question = f"visualize {question}"
+        visualization = build_visualization(
+            visualization_question,
+            steps,
+            boi_db,
+            agent=viz_agent,
+        ) 
+        kind = visualization.get("kind", "none")
+        reason = visualization.get("reason", "")
+        print(f"Visualization: {kind} - {reason}\n")
+        convo.append(f"Visualization: {kind} - {reason}\n")
+
+        if kind == "map":
+            artifact_path = output_dir / f"visualization_{len(answers) + 1}.html"
+            render_map(visualization).save(str(artifact_path))
+            print(f"Visualization saved to: {artifact_path}\n")
+            convo.append(f"Visualization file: {artifact_path.name}\n")
+        elif kind != "none":
+            artifact_path = output_dir / f"visualization_{len(answers) + 1}.html"
+            render_plot(visualization).write_html(str(artifact_path), include_plotlyjs="cdn")
+            print(f"Visualization saved to: {artifact_path}\n")
+            convo.append(f"Visualization file: {artifact_path.name}\n")
+
         answers[question] = convo
         conversation_history.append((question, answer))
     # write system prompt and schema to a file

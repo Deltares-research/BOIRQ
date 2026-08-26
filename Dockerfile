@@ -17,7 +17,6 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
 # Copy project files
 COPY ./data/ ./data/
-COPY ./.env ./.env
 COPY ./requirements.txt ./requirements.txt
 COPY ./src/ ./src/
 

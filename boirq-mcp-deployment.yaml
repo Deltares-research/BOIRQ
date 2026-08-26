@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boirq-mcp
+  namespace: services
+  labels:
+    app: boirq-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: boirq-mcp
+  template:
+    metadata:
+      labels:
+        app: boirq-mcp
+    spec:
+      containers:
+        - name: boirq-mcp
+          image: containers.deltares.nl/dstability/boirq-mcp@sha256:f129caae234568daca0106b8336f3a04a95075799f83d5f2a7c2be18983143aa
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: BOIRQ_MCP_TRANSPORT
+              value: streamable-http
+            - name: BOIRQ_MCP_HOST
+              value: 0.0.0.0
+            - name: BOIRQ_MCP_PORT
+              value: "8000"
+            - name: BOIRQ_REQUIRE_INSTRUCTIONS_ACK
+              value: "false"
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boirq-mcp
+  namespace: services
+spec:
+  selector:
+    app: boirq-mcp
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
+  type: ClusterIP
+  sessionAffinity: ClientIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boirq-mcp
+  namespace: services
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: internal-acme
+    external-dns.alpha.kubernetes.io/target: k8s-preprod-traefik.avi.directory.intra
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: boirq-mcp.k8s-preprod.directory.intra
+      http:
+        paths:
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: boirq-mcp
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - boirq-mcp.k8s-preprod.directory.intra
+      secretName: boirq-mcp-tls
