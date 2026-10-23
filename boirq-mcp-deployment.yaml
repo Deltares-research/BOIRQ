@@ -1,24 +1,23 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: boirq-mcp
-  namespace: services
+  name: boirq-test
+  namespace: boirq
   labels:
-    app: boirq-mcp
+    app: boirq-test
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: boirq-mcp
+      app: boirq-test
   template:
     metadata:
       labels:
-        app: boirq-mcp
+        app: boirq-test
     spec:
       containers:
-        - name: boirq-mcp
-          image: containers.deltares.nl/dstability/boirq-mcp@sha256:f129caae234568daca0106b8336f3a04a95075799f83d5f2a7c2be18983143aa
-          imagePullPolicy: IfNotPresent
+        - name: boirq-test
+          image: containers.deltares.nl/dstability/boirq-mcp@sha256:c917da8259c6960d2e640f531283deb461d09dcc437eb1fbfe187f10bea37503
           ports:
             - name: http
               containerPort: 8000
@@ -29,8 +28,35 @@ spec:
               value: 0.0.0.0
             - name: BOIRQ_MCP_PORT
               value: "8000"
+            - name: BOIRQ_MCP_RESOURCE_URL
+              value: https://boirq-test.k8s-preprod.directory.intra/mcp
             - name: BOIRQ_REQUIRE_INSTRUCTIONS_ACK
               value: "false"
+            - name: BOIRQ_MCP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-mcp-api-key
+                  key: api-key
+            - name: AZURE_OPENAI_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-embedding-credentials
+                  key: AZURE_OPENAI_ENDPOINT
+            - name: AZURE_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-embedding-credentials
+                  key: AZURE_OPENAI_API_KEY
+            - name: AZURE_OPENAI_EMBEDDING_DEPLOYMENT_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-embedding-credentials
+                  key: AZURE_OPENAI_EMBEDDING_DEPLOYMENT_NAME
+            - name: AZURE_OPENAI_API_VERSION
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-embedding-credentials
+                  key: AZURE_OPENAI_API_VERSION
           livenessProbe:
             tcpSocket:
               port: http
@@ -44,7 +70,6 @@ spec:
           resources:
             requests:
               cpu: 250m
-              memory: 512Mi
             limits:
               cpu: "1"
               memory: 1Gi
@@ -52,11 +77,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: boirq-mcp
-  namespace: services
+  name: boirq-test
+  namespace: boirq
 spec:
   selector:
-    app: boirq-mcp
+    app: boirq-test
   ports:
     - name: http
       port: 80
@@ -67,8 +92,8 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: boirq-mcp
-  namespace: services
+  name: boirq-test
+  namespace: boirq
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     cert-manager.io/cluster-issuer: internal-acme
@@ -76,17 +101,17 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: boirq-mcp.k8s-preprod.directory.intra
+    - host: boirq-test.k8s-preprod.directory.intra
       http:
         paths:
           - path: /mcp
             pathType: Prefix
             backend:
               service:
-                name: boirq-mcp
+                name: boirq-test
                 port:
                   number: 80
   tls:
     - hosts:
-        - boirq-mcp.k8s-preprod.directory.intra
-      secretName: boirq-mcp-tls
+        - boirq-test.k8s-preprod.directory.intra
+      secretName: boirq-test-tls
