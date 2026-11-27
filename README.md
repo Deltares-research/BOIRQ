@@ -330,4 +330,12 @@ the SQLite files and disables LangSmith tracing. Reports are written to `reports
 - **Locations**: 388 (as-locations, RD-coordinates)
 - **Source files per location**: `uitvoer.html`, `hfreq.txt`, `invoer.hyd`
 
+---
+
+## Licence
+
+Copyright (C) Stichting Deltares. This project is licensed under the GNU General Public
+License v3.0 (GPL-3.0); see [LICENSE](LICENSE). The Hydra-NL data and the documents in
+`src/rag/documents/` are not covered by this licence and keep their own terms.
+
 
