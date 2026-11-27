@@ -1,0 +1,63 @@
+BOIRQ Streamlit deployment notes
+================================
+
+Live URL: https://<mcp-host>/mcp/   (keep the trailing slash)
+Internal: https://<internal-host>/mcp/
+Namespace: boirq
+
+How the route works
+-------------------
+<mcp-host> -> ingress "boirq-mcp" -> service "boirq-mcp"
+  -> pod of deployment "boirq-test" (Streamlit, port 8000, base path /mcp)
+
+The "boirq-mcp" service originally selected app=boirq-mcp, but that
+deployment no longer exists. This caused "503 no available server".
+
+Current fix (live in the cluster only, NOT in any file):
+  kubectl -n boirq patch svc boirq-mcp -p '{"spec":{"selector":{"app":"boirq-test"}}}'
+If the old boirq-mcp service manifest is re-applied, the route breaks again.
+
+Permanent options
+-----------------
+A) Rename the manifest to boirq-mcp (recommended)
+   - In boirq-mcp-deployment.yaml change the label "app: boirq-test" to
+     "app: boirq-mcp" in metadata.labels, spec.selector.matchLabels and
+     template.labels, and in the Service selector.
+   - Deployment selectors are immutable, so first run:
+       kubectl -n boirq delete deploy boirq-test
+     then: kubectl apply -f boirq-mcp-deployment.yaml   (short downtime)
+   - Delete the unused boirq-test service and ingress afterwards.
+B) Keep the manifest as is, keep the patched service, and make sure nobody
+   re-applies the old boirq-mcp service definition.
+
+Build and deploy
+----------------
+  docker build -t <registry>/boirq:<tag> .
+  docker push <registry>/boirq:<tag>
+  docker inspect --format='{{index .RepoDigests 0}}' <registry>/boirq:<tag>
+  -> put repo@sha256:... in image: of boirq-mcp-deployment.yaml (use a new tag each time)
+  kubectl apply -f boirq-mcp-deployment.yaml
+  kubectl -n boirq rollout status deployment/boirq-test
+
+Dockerfile
+  - Streamlit: port 8000, --server.baseUrlPath=mcp, healthcheck /mcp/_stcore/health
+  - Dockerfile.mcp is the separate MCP server image (not deployed here)
+
+Secrets (create from .env, in WSL; never commit values)
+  getenv() { grep -m1 "^$1=" .env | cut -d= -f2- | tr -d '\r' | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
+  kubectl -n boirq create secret generic boirq-app-tokens \
+    --from-literal=BOIRQ_APP_TOKENS="$(getenv BOIRQ_APP_TOKENS)" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n boirq create secret generic boirq-embedding-credentials \
+    --from-literal=AZURE_OPENAI_ENDPOINT="$(getenv AZURE_OPENAI_ENDPOINT)" \
+    --from-literal=AZURE_OPENAI_API_KEY="$(getenv AZURE_OPENAI_API_KEY)" \
+    --from-literal=AZURE_OPENAI_EMBEDDING_DEPLOYMENT_NAME="$(getenv AZURE_OPENAI_EMBEDDING_DEPLOYMENT_NAME)" \
+    --from-literal=AZURE_OPENAI_API_VERSION="$(getenv AZURE_OPENAI_API_VERSION)" \
+    --dry-run=client -o yaml | kubectl apply -f -
+
+Troubleshooting order
+  1. kubectl -n boirq get pods,endpoints
+  2. kubectl -n boirq exec deploy/boirq-test -- curl -s localhost:8000/mcp/_stcore/health   (expect: ok)
+  3. kubectl -n boirq port-forward svc/boirq-test 8080:80 -> http://localhost:8080/mcp/
+  4. curl -k https://<internal-host>/mcp/_stcore/health
+  5. curl -k https://<mcp-host>/mcp/_stcore/health
+  Also check: kubectl -n boirq get svc,ingress -o wide (service selectors vs. deployments)

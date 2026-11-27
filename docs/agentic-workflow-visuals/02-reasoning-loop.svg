@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Inside the BOIRQ reasoning loop</title>
+  <desc id="desc">Six stages show how the agent plans, grounds, routes, queries, evaluates, and communicates with feedback loops.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#FFFFFF"/>
+    </marker>
+    <marker id="darkArrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#173B4D"/>
+    </marker>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="7" stdDeviation="10" flood-color="#071E28" flood-opacity="0.20"/>
+    </filter>
+  </defs>
+  <rect width="1600" height="900" fill="#123747"/>
+  <path d="M0 730 C300 650 480 840 790 750 S1270 650 1600 760 V900 H0 Z" fill="#0C2A37"/>
+  <text x="82" y="88" font-family="Aptos Display, Segoe UI, sans-serif" font-size="52" font-weight="700" fill="#FFFFFF">Inside the agent's reasoning loop</text>
+  <text x="84" y="132" font-family="Aptos, Segoe UI, sans-serif" font-size="22" fill="#B9D6DF">Each observation can change the next action. The path is selected at runtime.</text>
+
+  <g fill="none" stroke="#FFFFFF" stroke-width="4" opacity="0.78" marker-end="url(#arrow)">
+    <path d="M494 298 C610 197 797 173 931 232"/>
+    <path d="M1085 302 C1180 356 1220 443 1191 528"/>
+    <path d="M1090 647 C985 735 813 755 671 690"/>
+    <path d="M510 640 C390 580 350 464 402 365"/>
+  </g>
+
+  <circle cx="800" cy="456" r="174" fill="#0B2632" stroke="#82D8C8" stroke-width="3"/>
+  <circle cx="800" cy="456" r="143" fill="#173B4D" stroke="#2A6074" stroke-width="2"/>
+  <text x="800" y="425" text-anchor="middle" font-family="Aptos, Segoe UI, sans-serif" font-size="17" font-weight="700" fill="#82D8C8">SHARED CONTEXT</text>
+  <text x="800" y="468" text-anchor="middle" font-family="Aptos Display, Segoe UI, sans-serif" font-size="34" font-weight="700" fill="#FFFFFF">Question + evidence</text>
+  <text x="800" y="508" text-anchor="middle" font-family="Aptos, Segoe UI, sans-serif" font-size="20" fill="#B9D6DF">Conversation history</text>
+  <text x="800" y="538" text-anchor="middle" font-family="Aptos, Segoe UI, sans-serif" font-size="20" fill="#B9D6DF">Tool results and prior steps</text>
+
+  <g filter="url(#shadow)" font-family="Aptos, Segoe UI, sans-serif">
+    <rect x="120" y="214" width="370" height="162" rx="8" fill="#F2B84B"/>
+    <text x="152" y="256" font-size="17" font-weight="700" fill="#6B4100">01 / UNDERSTAND</text>
+    <text x="152" y="298" font-family="Aptos Display, Segoe UI, sans-serif" font-size="29" font-weight="700" fill="#173B4D">Interpret and plan</text>
+    <text x="152" y="334" font-size="18" fill="#543D18">Identify quantity, place, scenario,</text>
+    <text x="152" y="360" font-size="18" fill="#543D18">return period, and required evidence.</text>
+
+    <rect x="938" y="184" width="470" height="178" rx="8" fill="#DDF3EE"/>
+    <text x="970" y="226" font-size="17" font-weight="700" fill="#14705E">02 / GROUND</text>
+    <text x="970" y="268" font-family="Aptos Display, Segoe UI, sans-serif" font-size="29" font-weight="700" fill="#173B4D">Resolve what the user means</text>
+    <text x="970" y="304" font-size="18" fill="#355B58">Find a location, inspect the schema,</text>
+    <text x="970" y="330" font-size="18" fill="#355B58">or search technical documentation.</text>
+
+    <rect x="1085" y="510" width="395" height="174" rx="8" fill="#FCE3DE"/>
+    <text x="1117" y="552" font-size="17" font-weight="700" fill="#B33B2B">03 / ROUTE</text>
+    <text x="1117" y="590" font-family="Aptos Display, Segoe UI, sans-serif" font-size="28" font-weight="700" fill="#173B4D">Choose the evidence</text>
+    <text x="1117" y="622" font-family="Aptos Display, Segoe UI, sans-serif" font-size="28" font-weight="700" fill="#173B4D">source</text>
+    <text x="1117" y="650" font-size="17" fill="#684540">BOI for design values; HRD for simulations.</text>
+
+    <rect x="486" y="670" width="470" height="158" rx="8" fill="#E5E6F5"/>
+    <text x="518" y="712" font-size="17" font-weight="700" fill="#4E5198">04 / ACT</text>
+    <text x="518" y="754" font-family="Aptos Display, Segoe UI, sans-serif" font-size="29" font-weight="700" fill="#173B4D">Generate and run safe SQL</text>
+    <text x="518" y="790" font-size="18" fill="#4E5270">Read-only SELECT, validated and row-limited.</text>
+
+    <rect x="112" y="500" width="410" height="176" rx="8" fill="#CFE5EC"/>
+    <text x="144" y="542" font-size="17" font-weight="700" fill="#286478">05 / OBSERVE</text>
+    <text x="144" y="584" font-family="Aptos Display, Segoe UI, sans-serif" font-size="29" font-weight="700" fill="#173B4D">Evaluate the result</text>
+    <text x="144" y="620" font-size="18" fill="#355765">Useful and complete? Synthesize.</text>
+    <text x="144" y="646" font-size="18" fill="#355765">Empty or wrong? Revise and retry.</text>
+  </g>
+
+  <path d="M522 588 C590 565 617 541 641 512" fill="none" stroke="#173B4D" stroke-width="3" marker-end="url(#darkArrow)"/>
+  <path d="M963 504 C1005 529 1035 550 1083 572" fill="none" stroke="#173B4D" stroke-width="3" marker-end="url(#darkArrow)"/>
+
+  <rect x="1120" y="742" width="360" height="78" rx="39" fill="#FFFFFF"/>
+  <circle cx="1162" cy="781" r="23" fill="#16A085"/>
+  <path d="M1151 781 L1159 789 L1174 772" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1202" y="776" font-family="Aptos, Segoe UI, sans-serif" font-size="17" font-weight="700" fill="#55717D">06 / COMMUNICATE</text>
+  <text x="1202" y="802" font-family="Aptos, Segoe UI, sans-serif" font-size="18" font-weight="700" fill="#173B4D">Answer, source, confidence</text>
+
+  <text x="84" y="854" font-family="Aptos, Segoe UI, sans-serif" font-size="17" fill="#82D8C8">Guardrails remain active on every pass: read-only queries, bounded results, transparent steps.</text>
+</svg>
