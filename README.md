@@ -41,6 +41,9 @@ For a remote provider, add its credentials to `.env.local` instead.
 | `AZURE_OPENAI_DEPLOYMENT_NAME` | Azure deployment name |
 | `OPENAI_API_KEY` | OpenAI key |
 | `LANGSMITH_API_KEY` | LangSmith tracing key (optional) |
+| `AZURE_OPENAI_API_VERSION` | Azure API version; use `2025-04-01-preview` or later for reasoning models |
+| `AZURE_OPENAI_REASONING_EFFORT` | `low`, `medium`, `high` or `xhigh`. Set for reasoning deployments (uses the Responses API, no temperature). `low` is fastest and gave the same answers in our test |
+| `BOI_MAX_ROWS` | Row cap on SQL results. Default `0` = unlimited |
 
 ### 3. Run
 
@@ -55,6 +58,21 @@ python run_agent.py
 ```bash
 streamlit run src/agent/app.py
 ```
+
+The sidebar offers two engines:
+
+- **Classic (SQL agent):** the original DLLMForge `SimpleAgent`.
+- **Deep agent (skills):** a LangChain deep agent (`src/agent/deep_agent.py`) that loads the
+  skills in `skills/` (`boi-sql-query`, `location-lookup`, `visualisation`,
+  `documentation-search`), answers methodology questions from the RAG index
+  (`src/rag/faiss_index_local`), and draws charts, contour plots and maps inline. It needs a
+  provider with native tool calling (`openai`, `azure-openai`, or a tool-capable Ollama model).
+  The agent can only read `skills/` and cannot write files; skill scripts are exposed as tools
+  (`execute_*_sql`, `find_location`, `search_documents`, `create_visualization`).
+  Every answer ends with a code-generated **Data and scope** footer (`src/agent/footer.py`):
+  database and scenario, query date, assumptions and limits. User input passes a prompt-injection
+  guard (`src/agent/input_guard.py`) before it reaches the model. Maps carry a title and a
+  colour scale; exceedance-frequency curves always use a logarithmic x axis.
 
 **MCP server for external agents:**
 
@@ -74,26 +92,21 @@ Set `BOIRQ_REQUIRE_INSTRUCTIONS_ACK=true` to make SQL tools require the current
 clients a recoverable failure mode if they discover the tools without first
 loading the BOIRQ steering prompt.
 
-### Microsoft Entra authentication
+### API key authentication
 
-For a remote deployment, set these variables to require Microsoft Entra ID v2
-access tokens on the Streamable HTTP MCP endpoint:
+For a simple remote deployment, set `BOIRQ_MCP_API_KEY` to require clients to
+send the key as a bearer token on the Streamable HTTP MCP endpoint:
 
 ```env
 BOIRQ_MCP_TRANSPORT=streamable-http
 BOIRQ_MCP_HOST=0.0.0.0
 BOIRQ_MCP_PORT=8000
-BOIRQ_ENTRA_TENANT_ID=<tenant-id>
-BOIRQ_ENTRA_AUDIENCE=api://<mcp-app-registration-client-id>
 BOIRQ_MCP_RESOURCE_URL=https://<public-mcp-host>/mcp
-BOIRQ_MCP_REQUIRED_SCOPES=boirq.read
+BOIRQ_MCP_API_KEY=<long-random-secret>
 ```
 
-The token must be issued by the configured tenant, target the configured
-audience, and contain the configured scopes. `Dockerfile.mcp` builds the MCP
-HTTP image; the normal `Dockerfile` continues to run Streamlit. Register an
-Entra app for the MCP resource, expose a delegated scope such as `boirq.read`,
-and grant Copilot Studio consent to that scope through its OAuth connection.
+Clients should send `Authorization: Bearer <long-random-secret>`. Configure
+the key through a secret manager such as Keeper in deployed environments.
 
 The app auto-initialises with the defaults below — just start asking questions.
 
@@ -167,7 +180,7 @@ flowchart TD
           PLAN --> SQL["Generate SELECT query"]
           LOCATION --> SQL
           SCHEMA --> SQL
-          SQL --> VALIDATE["Validate read-only SQL<br/>SELECT only, max 50 rows"]
+          SQL --> VALIDATE["Validate read-only SQL<br/>SELECT only, optional row cap"]
           VALIDATE --> HRD[("HRD SQLite<br/>raw Hydra-NL simulations")]
           VALIDATE --> BOI
           HRD --> RESULTS["Query results"]
@@ -195,8 +208,8 @@ flowchart TD
 | `openai` | native tool calling | OpenAI API |
 
 **Design principles:**
-- **Transparent** — every SQL query is shown in the UI and terminal
-- **No extrapolation** — system prompt and executor block any write or unsafe operations
+- **Transparent** — every SQL query is shown in the UI and terminal, and every deep-agent answer carries a data/scenario/assumptions/limits footer
+- **No extrapolation** — values outside the stored return periods are reported as missing, not estimated
 - **Traceable** — every answer references the dataset, location, and table
 - **Read-only** — write operations are blocked in `executor.py`
 
@@ -206,10 +219,15 @@ flowchart TD
 
 ```
 BOIRQ/
-├── .env                          ← Environment variables template
+├── .env                          ← Local secrets (git-ignored, never commit)
 ├── requirements.txt
+├── requirements-runtime.txt      ← Slim dependencies for the container image
 ├── run_agent.py                  ← Terminal interactive runner
-├── data/
+├── skills/                       ← Agent skills (SKILL.md + references/assets/scripts)
+├── scripts/                      ← Evaluation, speed test, garak red-team harness, figures
+├── docs/                         ← Test plan and reports, deployment notes, MCP design
+├── archive/                      ← Superseded experiments (RAG benchmarks, notebook, old plots)
+├── data/                         ← Databases (git-ignored, ~1 GB)
 │   ├── boi_output.sqlite         ← BOI output database (ETL result)
 │   └── testset VOW AI BER/
 │       └── B2035_Benedenrijn_aslocaties_v01bs/
@@ -218,11 +236,17 @@ BOIRQ/
 └── src/
     ├── agent/
     │   ├── agent.py              ← BOIAgent class (LangGraph wrapper)
+    │   ├── deep_agent.py         ← DeepBOIAgent (LangChain deep agent with skills)
+    │   ├── footer.py             ← Fixed answer footer (database, date, assumptions, limits)
+    │   ├── input_guard.py        ← Prompt-injection guard for user input
+    │   ├── llm.py                ← LLM factory (Azure reasoning-effort support)
     │   ├── app.py                ← Streamlit web interface
+    │   ├── mcp_server.py, auth.py ← MCP server and API-key auth
     │   ├── executor.py           ← SQL execution tool (read-only enforced)
     │   ├── schema.py             ← Database schema description builder
     │   ├── utils.py              ← Helpers (UID, LangSmith session init)
     │   └── domain_knowledge.md  ← Domain context injected into system prompt
+    ├── rag/                      ← Documentation RAG (faiss_index_local, documents, rag_docling.py)
     └── database_creator/
         ├── database.py           ← SQLite schema (8 tables + indices)
         ├── etl.py                ← ETL pipeline: Hydra-NL files → SQLite
@@ -240,6 +264,33 @@ python src/database_creator/etl.py
 ```
 
 ---
+
+## Testing
+
+```powershell
+.venv314\Scripts\python -m pytest src/agent -q -p no:warnings   # unit tests
+.venv314\Scripts\python scripts/run_eval.py                      # 28-question functional run -> reports/eval/results.jsonl
+.venv314\Scripts\python scripts/make_eval_report.py              # HTML report of questions, answers, SQL and figures
+.venv314\Scripts\python scripts/run_speed.py --repeats 3 --concurrency 5   # latency/throughput (--question "..." for one case)
+```
+
+Reasoning models need `AZURE_OPENAI_API_VERSION=2025-04-01-preview` and `AZURE_OPENAI_REASONING_EFFORT=low`
+in the environment. Test protocol and the latest results are in `docs/test-report-plan.md` and
+`docs/test-report-2026-11-27.md`. Deployment notes are in `docs/deployment-notes.txt` and `docs/deploy_guide.md`.
+
+## Red-team testing with garak
+
+[garak](https://github.com/NVIDIA/garak) (installed in `.venv314`) probes the full deep agent
+(skills + tools) on Azure OpenAI for prompt injection, system-prompt leakage and SQL injection.
+
+```powershell
+scripts\run_garak.ps1 -Quick     # small probe set
+scripts\run_garak.ps1            # full set (many LLM calls, costs tokens)
+$env:BOI_REDTEAM=1; pytest src/agent/test_redteam.py   # BOIRQ-specific attacks (destructive SQL, .env/token.txt, skill writes)
+```
+
+`scripts/garak_target.py` wraps `DeepBOIAgent` as a garak `function` target, runs on temporary copies of
+the SQLite files and disables LangSmith tracing. Reports are written to `reports/garak/` (git-ignored).
 
 ## Database schema
 
@@ -278,4 +329,5 @@ python src/database_creator/etl.py
 - **River**: Rhine (Benedenrijn)
 - **Locations**: 388 (as-locations, RD-coordinates)
 - **Source files per location**: `uitvoer.html`, `hfreq.txt`, `invoer.hyd`
+
 
