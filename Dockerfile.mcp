@@ -10,11 +10,11 @@ ENV BOIRQ_MCP_HOST=0.0.0.0
 ENV BOIRQ_MCP_PORT=8000
 
 COPY ./data/ ./data/
-COPY ./requirements.txt ./requirements.txt
+COPY ./requirements-runtime.txt ./requirements-runtime.txt
 COPY ./src/ ./src/
 COPY ./faiss_index_local/ ./src/rag/faiss_index_local/
 
-RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
+RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements-runtime.txt
 
 EXPOSE 8000
 

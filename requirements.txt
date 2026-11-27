@@ -1,42 +1,16 @@
-# BOI AI-Agent dependencies
-
-# DLLMForge (Deltares) — agentic core, LangGraph, LangChain
-# Installs langgraph, langchain, langchain-core, langchain-community, python-dotenv
-git+https://github.com/Deltares-research/DLLMForge.git
-
-# ── Model providers (install what you need) ───────────────────────────────────
-
-# Option A: Local open-source model via Ollama
-#   Install Ollama: https://ollama.com/download
-#   Pull a model:   ollama pull llama3.1
-langchain-ollama>=0.2.0
-
-# Option B: Deltares-hosted model or OpenAI (OpenAI-compatible API)
-#   Requires: DELTARES_API_KEY + DELTARES_BASE_URL  (or OPENAI_API_KEY)
-langchain-openai>=0.3.0
-
-# ── LangSmith tracing ────────────────────────────────────────────────────────
-# Set LANGSMITH_TRACING=true + LANGSMITH_API_KEY in .env to enable
-langsmith>=0.2.0
+# BOI AI-Agent dependencies (full development set)
+# The Docker image installs only requirements-runtime.txt.
+-r requirements-runtime.txt
 
 # ── Optional: rich terminal output ───────────────────────────────────────────
 rich>=13.0.0
-
-# ── Streamlit web interface ───────────────────────────────────────────────────
-streamlit>=1.35.0
 
 # ── Model Context Protocol server ─────────────────────────────────────────────
 mcp>=2.0.0
 PyJWT>=2.8.0
 
-# ── Conversation PDF export ───────────────────────────────────────────────────
-reportlab>=4.0.0
-
-# ── Local vector search for RAG indexing ──────────────────────────────────────
-faiss-cpu>=1.8.0
-
-# ── Visualization rendering support (the deep-agent package is incompatible
-#    with DLLMForge's LangChain version and is not part of the web deployment)
-plotly>=5.20.0
-folium>=0.16.0
-pyproj>=3.6.0
+# ── RAG index building (not needed at runtime) ───────────────────────────────
+langchain-docling>=0.2.0
+scikit-learn>=1.4.0
+matplotlib>=3.8.0
+pypdf>=4.0.0

@@ -46,3 +46,35 @@ def test_execute_sql_can_require_instruction_acknowledgement(tmp_path, monkeypat
     )
 
     assert "Lek" in result
+
+
+@pytest.mark.anyio
+async def test_api_key_token_verifier_accepts_configured_key():
+    verifier = mcp_server.ApiKeyTokenVerifier("expected-key")
+
+    token = await verifier.verify_token("expected-key")
+
+    assert token is not None
+    assert token.client_id == "api-key"
+    assert token.subject == "api-key"
+    assert token.scopes == ["boirq.read"]
+    assert await verifier.verify_token("wrong-key") is None
+
+
+def test_mcp_authentication_uses_api_key(monkeypatch):
+    monkeypatch.setenv("BOIRQ_MCP_API_KEY", "expected-key")
+    monkeypatch.setenv("BOIRQ_MCP_RESOURCE_URL", "https://boirq.example/mcp")
+
+    auth = mcp_server._mcp_authentication()
+
+    assert auth is not None
+    verifier, settings = auth
+    assert isinstance(verifier, mcp_server.ApiKeyTokenVerifier)
+    assert str(settings.resource_server_url) == "https://boirq.example/mcp"
+
+
+def test_mcp_authentication_is_disabled_without_api_key(monkeypatch):
+    monkeypatch.delenv("BOIRQ_MCP_API_KEY", raising=False)
+    monkeypatch.delenv("BOIRQ_MCP_RESOURCE_URL", raising=False)
+
+    assert mcp_server._mcp_authentication() is None

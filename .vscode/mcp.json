@@ -1,0 +1,12 @@
+{
+	"servers": {
+		"my-mcp-server-e7a96669": {
+			"url": "https://<mcp-host>/mcp",
+			"type": "http",
+			"headers": {
+				"Authorization": "Bearer Collision1-Plentiful-Sardine-Scrooge-Gown"
+			}
+		}
+	},
+	"inputs": []
+}

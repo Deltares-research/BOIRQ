@@ -1,0 +1,20 @@
+# Runtime dependencies for the Streamlit app (used by the Docker image).
+# No torch/docling: the FAISS index is prebuilt (src/rag/faiss_index_local).
+
+# DLLMForge (Deltares) — classic engine; brings langgraph, langchain, langchain-community
+git+https://github.com/Deltares-research/DLLMForge.git
+
+langchain-ollama>=0.2.0
+langchain-openai>=0.3.0
+langsmith>=0.2.0
+faiss-cpu>=1.8.0
+
+streamlit>=1.35.0
+reportlab>=4.0.0
+
+# Deep agent engine and inline visualisation
+deepagents>=0.7.0
+streamlit-folium>=0.20.0
+plotly>=5.20.0
+folium>=0.16.0
+pyproj>=3.6.0

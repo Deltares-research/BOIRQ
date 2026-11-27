@@ -1,0 +1,10 @@
+{
+  "kind": "bar",
+  "reason": "Wind speed at the illustration points per wind direction (approximation of expected wind speed given direction).",
+  "title": "Wind speed per wind direction at T=1000, as_0091_AM_km0261 (closed barrier)",
+  "sql": "SELECT ip.windrichting, ip.windsnelheid_ms FROM illustratiepunten ip JOIN locaties l ON l.locatie_id = ip.locatie_id WHERE l.locatie_code = 'as_0091_AM_km0261' AND ip.terugkeertijd_jaar = 1000 AND ip.kering_status = 'gesloten' ORDER BY ip.windrichting",
+  "x_field": "windrichting",
+  "y_field": "windsnelheid_ms",
+  "x_label": "Wind direction",
+  "y_label": "Wind speed at illustration point (m/s)"
+}

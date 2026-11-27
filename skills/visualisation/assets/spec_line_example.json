@@ -1,0 +1,11 @@
+{
+  "kind": "line",
+  "reason": "Design water level against return period at one location.",
+  "title": "Design water level vs return period at as_0091_AM_km0261",
+  "sql": "SELECT w.terugkeertijd_jaar, w.waterstand_m_nap FROM waterstanden w JOIN locaties l ON l.locatie_id = w.locatie_id WHERE l.locatie_code = 'as_0091_AM_km0261' ORDER BY w.terugkeertijd_jaar",
+  "x_field": "terugkeertijd_jaar",
+  "y_field": "waterstand_m_nap",
+  "series_field": "",
+  "x_label": "Return period (years)",
+  "y_label": "Water level (m+NAP)"
+}

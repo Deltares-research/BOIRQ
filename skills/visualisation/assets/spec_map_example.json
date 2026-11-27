@@ -1,0 +1,10 @@
+{
+  "kind": "map",
+  "reason": "Water level drop between T=100 and T=1000 along the Lek.",
+  "title": "Water level difference T=1000 minus T=100 (m)",
+  "sql": "SELECT l.locatie_code, l.x_coordinaat, l.y_coordinaat, w2.waterstand_m_nap - w1.waterstand_m_nap AS verschil_m FROM locaties l JOIN waterstanden w1 ON w1.locatie_id = l.locatie_id AND w1.terugkeertijd_jaar = 100 JOIN waterstanden w2 ON w2.locatie_id = l.locatie_id AND w2.terugkeertijd_jaar = 1000 WHERE l.locatie_code LIKE '%\\_LE\\_%' ESCAPE '\\' LIMIT 500",
+  "label_field": "locatie_code",
+  "value_field": "verschil_m",
+  "x_coord_field": "x_coordinaat",
+  "y_coord_field": "y_coordinaat"
+}

@@ -68,6 +68,22 @@ def conversation_to_markdown(messages: list[dict[str, Any]], session_id: str) ->
                         "```",
                         "",
                     ])
+                elif step_type == "search_documents":
+                    lines.extend([
+                        f"#### Step {step_number} - Documentation search: {step.get('query', '')}",
+                        "",
+                        "```text",
+                        str(step.get("content", "")),
+                        "```",
+                        "",
+                    ])
+                elif step_type == "visualization":
+                    lines.extend([
+                        f"#### Step {step_number} - Visualization ({step.get('kind', '')})",
+                        "",
+                        str(step.get("title", "")),
+                        "",
+                    ])
                 elif step_type in ("execute_hrd_sql", "execute_boi_sql"):
                     database = "HRD" if step_type == "execute_hrd_sql" else "BOI"
                     lines.extend([f"#### Step {step_number} - {database} query", ""])

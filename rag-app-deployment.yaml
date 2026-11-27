@@ -18,8 +18,13 @@ spec:
     spec:
       containers:
         - name: boirq
-          image: containers.deltares.nl/dstability/boirq@sha256:5587078c8a3d3609a994457f3a47b1fff0e95ef5d76e3c0c079a4f87239c3f82
+          image: <registry>/boirq:latest
           env:
+            - name: BOIRQ_APP_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: boirq-app-tokens
+                  key: BOIRQ_APP_TOKENS
             - name: BOI_MODEL_PROVIDER
               value: azure-openai
             - name: AZURE_OPENAI_ENDPOINT
@@ -43,7 +48,7 @@ spec:
                   name: boirq-azure-openai
                   key: AZURE_OPENAI_API_VERSION
           ports:
-            - containerPort: 8501
+            - containerPort: 8000
 ---
 apiVersion: v1
 kind: Service
@@ -56,7 +61,7 @@ spec:
   ports:
     - protocol: TCP
       port: 80
-      targetPort: 8501
+      targetPort: 8000
   type: ClusterIP
 ---
 apiVersion: networking.k8s.io/v1
@@ -67,14 +72,14 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     cert-manager.io/cluster-issuer: internal-acme
-    external-dns.alpha.kubernetes.io/target: k8s-preprod-traefik.avi.directory.intra
+    external-dns.alpha.kubernetes.io/target: <ingress-target-host>
 spec:
   ingressClassName: traefik
   rules:
-    - host: boirq.k8s-preprod.directory.intra
+    - host: <internal-host>
       http:
         paths:
-          - path: /
+          - path: /mcp
             pathType: Prefix
             backend:
               service:
@@ -83,5 +88,5 @@ spec:
                   number: 80
   tls:
     - hosts:
-        - boirq.k8s-preprod.directory.intra
+        - <internal-host>
       secretName: boirq-tls

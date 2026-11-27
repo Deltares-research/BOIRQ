@@ -10,12 +10,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import asyncio
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import jwt
 from mcp.server import MCPServer
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
@@ -33,58 +32,40 @@ DEFAULT_BOI_DB_PATH = "data/boi_output.sqlite"
 INSTRUCTIONS_VERSION_PREFIX = "boirq-instructions"
 
 
-class EntraTokenVerifier:
-    """Validate Microsoft Entra ID v2 access tokens for this MCP resource."""
+class ApiKeyTokenVerifier:
+    """Validate a shared API key supplied as a bearer token."""
 
-    def __init__(self, tenant_id: str, audience: str) -> None:
-        self.issuer = f"https://login.microsoftonline.com/{tenant_id}/v2.0"
-        self.audience = audience
-        self.jwks_client = jwt.PyJWKClient(
-            f"https://login.microsoftonline.com/{tenant_id}/discovery/v2.0/keys"
-        )
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        try:
-            signing_key = await asyncio.to_thread(
-                self.jwks_client.get_signing_key_from_jwt, token
-            )
-            claims = jwt.decode(
-                token,
-                signing_key.key,
-                algorithms=["RS256"],
-                audience=self.audience,
-                issuer=self.issuer,
-                options={"require": ["exp", "iss", "sub"]},
-            )
-        except jwt.PyJWTError:
+        if not secrets.compare_digest(token, self.api_key):
             return None
 
-        scopes = str(claims.get("scp", "")).split()
         return AccessToken(
             token=token,
-            client_id=str(claims.get("azp") or claims.get("appid") or "unknown"),
-            scopes=scopes,
-            expires_at=int(claims["exp"]),
-            subject=str(claims["sub"]),
-            claims=claims,
+            client_id="api-key",
+            scopes=["boirq.read"],
+            expires_at=None,
+            subject="api-key",
+            claims={"auth_type": "api_key"},
         )
 
 
 def _mcp_authentication() -> tuple[TokenVerifier, AuthSettings] | None:
-    tenant_id = os.getenv("BOIRQ_ENTRA_TENANT_ID")
-    audience = os.getenv("BOIRQ_ENTRA_AUDIENCE")
+    api_key = os.getenv("BOIRQ_MCP_API_KEY")
     resource_url = os.getenv("BOIRQ_MCP_RESOURCE_URL")
-    if not tenant_id or not audience or not resource_url:
-        return None
 
-    issuer = f"https://login.microsoftonline.com/{tenant_id}/v2.0"
-    verifier = EntraTokenVerifier(tenant_id, audience)
-    settings = AuthSettings(
-        issuer_url=issuer,
-        resource_server_url=resource_url,
-        required_scopes=os.getenv("BOIRQ_MCP_REQUIRED_SCOPES", "").split() or None,
-    )
-    return verifier, settings
+    if api_key:
+        return ApiKeyTokenVerifier(api_key), AuthSettings(
+            issuer_url=os.getenv(
+                "BOIRQ_MCP_API_KEY_ISSUER_URL",
+                "https://boirq.local/api-key",
+            ),
+            resource_server_url=resource_url or "http://localhost/mcp",
+            required_scopes=["boirq.read"],
+        )
+    return None
 
 
 _mcp_auth = _mcp_authentication()
@@ -273,6 +254,14 @@ def find_location(
             "n": n,
         },
     )
+
+
+@mcp.tool()
+def search_documents(query: str, k: int = 5) -> str:
+    """Search indexed reference documents (e.g. Hydra-Ring technical report) for
+    background context on concepts, terminology, or methodology not covered by
+    the SQL schema. Returns top-k excerpts with source and heading."""
+    return _invoke_tool(5, {"query": query, "k": k})
 
 
 @mcp.resource(

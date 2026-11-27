@@ -10,8 +10,13 @@ make_tools(db_path).  The LLM therefore never needs to supply db_path as an
 argument — it only needs to provide the SQL query for execute_sql.
 """
 import sqlite3
+import os
+import importlib.util
+from functools import lru_cache
 from pathlib import Path
-from dllmforge.agent_core import tool
+from langchain_core.tools import tool
+
+from .input_guard import wrap_untrusted
 
 # Keywords that must not appear in any submitted query
 _BLOCKED = {
@@ -20,8 +25,30 @@ _BLOCKED = {
     "pragma",
 }
 
-# Maximum rows returned to the LLM (prevents token overflow)
-MAX_ROWS = 50
+# Maximum rows returned to the LLM. 0 (default) means no limit; set BOI_MAX_ROWS=<n> to cap it.
+MAX_ROWS = int(os.getenv("BOI_MAX_ROWS", "0") or 0)
+
+# Persisted Docling FAISS index used by the search_documents tool.
+_DEFAULT_RAG_INDEX_PATH = str(Path(__file__).resolve().parents[1] / "rag" / "faiss_index_local")
+
+
+@lru_cache(maxsize=1)
+def _load_docling_rag(index_path: str):
+    """Load the persisted FAISS index once per process and keep it in memory.
+
+    Uses an explicit file-path import (rather than a package import) so this
+    module can be imported without src/rag being on sys.path or having an
+    __init__.py, and to avoid a circular import with agent.agent (DoclingRAG
+    imports create_llm from it).
+    """
+    module_path = Path(__file__).resolve().parents[1] / "rag" / "rag_docling.py"
+    spec = importlib.util.spec_from_file_location("rag_docling", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    rag = module.DoclingRAG(file_paths=[], faiss_save_path=index_path)
+    rag.load_index()
+    return rag
 
 # ── Reach code → waterbody name lookup ───────────────────────────────────────
 REACH_CODES: dict[str, str] = {
@@ -98,16 +125,19 @@ PLACE_NAMES: dict[str, tuple[int, int]] = {
 }
 
 
-def make_tools(hrd_db_path: str, boi_db_path: str):
+def make_tools(hrd_db_path: str, boi_db_path: str, rag_index_path: str | None = None):
     """
     Create all agent tools closed over both db paths.
 
     Args:
         hrd_db_path: Absolute or relative path to the HRD input SQLite database.
         boi_db_path: Absolute or relative path to the BOI output SQLite database.
+        rag_index_path: Path to the persisted Docling FAISS index. Defaults to
+            src/rag/faiss_index_local or the BOIRQ_RAG_INDEX_PATH env var.
 
     Returns:
-        Tuple of (get_schema, think, execute_hrd_sql, execute_boi_sql, find_location).
+        Tuple of (get_schema, think, execute_hrd_sql, execute_boi_sql, find_location,
+        search_documents).
     """
     _hrd_db_path = str(Path(hrd_db_path))
     _boi_db_path = str(Path(boi_db_path))
@@ -115,6 +145,11 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
     _boi_domain_docs_path = str(
         Path(__file__).parent.parent / "database_creator" / "database_schema_docs.md"
     )
+    _rag_index_path = str(
+        Path(rag_index_path or os.getenv("BOIRQ_RAG_INDEX_PATH", _DEFAULT_RAG_INDEX_PATH))
+    )
+    # Load eagerly at agent construction time, not lazily on first tool call.
+    _docling_rag = _load_docling_rag(_rag_index_path)
 
     @tool
     def get_schema() -> str:
@@ -203,7 +238,7 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
             result_sections = []
             for statement_number, statement in enumerate(statements, 1):
                 cursor = conn.execute(statement)
-                rows = cursor.fetchmany(MAX_ROWS)
+                rows = cursor.fetchmany(MAX_ROWS) if MAX_ROWS > 0 else cursor.fetchall()
 
                 if not rows:
                     result = f"Query returned 0 rows.\n\nExecuted SQL:\n{statement}"
@@ -230,7 +265,7 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
                     )
                     count_note = (
                         f"(first {MAX_ROWS} rows shown — there may be more)"
-                        if len(rows) == MAX_ROWS
+                        if MAX_ROWS > 0 and len(rows) == MAX_ROWS
                         else f"({len(rows)} row{'s' if len(rows) != 1 else ''})"
                     )
                     result = (
@@ -289,7 +324,7 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
             sql: Backward-compatible alias used by some model responses.
 
         Returns:
-            Formatted query results (up to 50 rows) and the executed SQL.
+            Formatted query results (all rows unless BOI_MAX_ROWS is set) and the executed SQL.
         """
         resolved = query if query is not None else sql
         if resolved is None or not str(resolved).strip():
@@ -315,7 +350,7 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
             sql: Backward-compatible alias used by some model responses.
 
         Returns:
-            Formatted query results (up to 50 rows) and the executed SQL.
+            Formatted query results (all rows unless BOI_MAX_ROWS is set) and the executed SQL.
         """
         resolved = query if query is not None else sql
         if resolved is None or not str(resolved).strip():
@@ -504,4 +539,18 @@ def make_tools(hrd_db_path: str, boi_db_path: str):
         )
         return "\n".join(_out_lines)
 
-    return get_schema, think, execute_hrd_sql, execute_boi_sql, find_location
+    @tool
+    def search_documents(query: str, k: int = 5) -> str:
+        """Search the indexed reference documents (e.g. Hydra-Ring technical report) for
+        supporting context on concepts, terminology, or methodology not covered by the
+        SQL schema. Returns the top-k most relevant excerpts with their source and
+        heading, for use as background context — not as query results.
+
+        Args:
+            query: Natural-language question or topic to search for.
+            k: Number of chunks to retrieve (default 5, max 20).
+        """
+        docs = _docling_rag.search(query, k=max(1, min(int(k), 20)))
+        return wrap_untrusted(_docling_rag.format_search_results(docs), "documents")
+
+    return get_schema, think, execute_hrd_sql, execute_boi_sql, find_location, search_documents

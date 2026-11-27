@@ -1,0 +1,12 @@
+{
+  "kind": "contour",
+  "reason": "Combinations of sea level and Rhine discharge giving the same ZWL at fixed wind speed and direction (HRD equivalent of Hydra-NL 'Contouren').",
+  "title": "ZWL contours, wind 20 m/s, 315 deg, closed barrier",
+  "sql": "SELECT inp4.Value AS zeewaterstand, inp1.Value AS afvoer, res.Value AS zwl FROM HRDLocations loc JOIN HydroDynamicData hdd ON hdd.HRDLocationId = loc.HRDLocationId JOIN HRDWindDirections wd ON wd.HRDWindDirectionId = hdd.HRDWindDirectionId JOIN HydroDynamicInputData inp1 ON inp1.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp1.HRDInputColumnId = 1 JOIN HydroDynamicInputData inp3 ON inp3.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp3.HRDInputColumnId = 3 JOIN HydroDynamicInputData inp4 ON inp4.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp4.HRDInputColumnId = 4 JOIN HydroDynamicResultData res ON res.HydroDynamicDataId = hdd.HydroDynamicDataId AND res.HRDResultColumnId = 1 WHERE loc.Name = 'as_0091_AM_km0261' AND hdd.ClosingSituationId = 2 AND wd.Direction = 315 AND inp3.Value = 20",
+  "x_field": "zeewaterstand",
+  "y_field": "afvoer",
+  "z_field": "zwl",
+  "x_label": "Sea level Hoek van Holland (m+NAP)",
+  "y_label": "Rhine discharge (m3/s)",
+  "z_label": "ZWL (m+NAP)"
+}

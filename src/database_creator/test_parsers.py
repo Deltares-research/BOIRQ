@@ -1,7 +1,7 @@
 """Quick test of parsers on a single location."""
 from database_creator.parsers import parse_uitvoer_html, parse_hfreq, parse_invoer_hyd
 
-base = r"d:\LLMs\BOIRQ\data\testset VOW AI BER\B2035_Benedenrijn_aslocaties_v01bs\as_0001_AM_km0252\Berekeningen\ws"
+base = r"data\testset VOW AI BER\B2035_Benedenrijn_aslocaties_v01bs\as_0001_AM_km0252\Berekeningen\ws"
 
 # Parse uitvoer.html
 result = parse_uitvoer_html(base + r"\uitvoer.html")

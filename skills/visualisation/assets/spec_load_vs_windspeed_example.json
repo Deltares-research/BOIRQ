@@ -1,0 +1,11 @@
+{
+  "kind": "line",
+  "reason": "ZWL against wind speed for several sea levels at fixed discharge and wind direction (HRD equivalent of Hydra-NL 'Belasting bij verschillende meerpeilen').",
+  "title": "Water level vs wind speed, discharge 2000 m3/s, wind 337.5 deg, closed barrier",
+  "sql": "SELECT inp3.Value AS windsnelheid, inp4.Value AS zeewaterstand, res.Value AS zwl FROM HRDLocations loc JOIN HydroDynamicData hdd ON hdd.HRDLocationId = loc.HRDLocationId JOIN HRDWindDirections wd ON wd.HRDWindDirectionId = hdd.HRDWindDirectionId JOIN HydroDynamicInputData inp1 ON inp1.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp1.HRDInputColumnId = 1 JOIN HydroDynamicInputData inp3 ON inp3.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp3.HRDInputColumnId = 3 JOIN HydroDynamicInputData inp4 ON inp4.HydroDynamicDataId = hdd.HydroDynamicDataId AND inp4.HRDInputColumnId = 4 JOIN HydroDynamicResultData res ON res.HydroDynamicDataId = hdd.HydroDynamicDataId AND res.HRDResultColumnId = 1 WHERE loc.Name = 'as_0091_AM_km0261' AND hdd.ClosingSituationId = 2 AND wd.Direction = 337.5 AND inp1.Value = 2000 ORDER BY inp4.Value, inp3.Value",
+  "x_field": "windsnelheid",
+  "y_field": "zwl",
+  "series_field": "zeewaterstand",
+  "x_label": "Wind speed (m/s)",
+  "y_label": "Water level ZWL (m+NAP)"
+}

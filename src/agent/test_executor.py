@@ -14,7 +14,7 @@ def test_execute_hrd_sql_runs_multiple_selects(tmp_path):
     connection.commit()
     connection.close()
 
-    _, _, execute_hrd_sql, _, _ = make_tools(str(database_path), str(database_path))
+    _, _, execute_hrd_sql, _, _, _ = make_tools(str(database_path), str(database_path))
     result = execute_hrd_sql.invoke(
         {
             "query": (
@@ -37,7 +37,7 @@ def test_execute_hrd_sql_rejects_write_in_batch(tmp_path):
     connection.commit()
     connection.close()
 
-    _, _, execute_hrd_sql, _, _ = make_tools(str(database_path), str(database_path))
+    _, _, execute_hrd_sql, _, _, _ = make_tools(str(database_path), str(database_path))
     result = execute_hrd_sql.invoke(
         {"query": "SELECT name FROM locations; DELETE FROM locations;"}
     )

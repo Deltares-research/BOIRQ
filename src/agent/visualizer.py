@@ -38,7 +38,7 @@ from pyproj import Transformer
 
 from deepagents import create_deep_agent
 
-from .agent import create_llm
+from .llm import create_llm
 
 # Maximum number of rows fetched for a visualization
 MAX_VIZ_ROWS = 5000
@@ -377,35 +377,64 @@ def render_map(spec: dict[str, Any]) -> folium.Map:
     label_field = spec.get("label_field") or "locatie_code"
     value_field = spec.get("value_field") or ""
 
-    points: list[tuple[float, float, str]] = []
+    points: list[tuple[float, float, str, float | None]] = []
     for row in rows:
         x, y = row.get(x_field), row.get(y_field)
         if x is None or y is None:
             continue
         longitude, latitude = _RD_TO_WGS84.transform(float(x), float(y))
         label = str(row.get(label_field, ""))
+        value = None
         if value_field and row.get(value_field) is not None:
             label = f"{label}: {row[value_field]}"
-        points.append((latitude, longitude, label))
+            try:
+                value = float(row[value_field])
+            except (TypeError, ValueError):
+                pass
+        points.append((latitude, longitude, label, value))
 
     if not points:
         raise ValueError("Spec has no rows with usable RD coordinates.")
+
+    values = [p[3] for p in points if p[3] is not None]
+    colormap = None
+    if len(values) > 1 and max(values) > min(values):
+        import branca.colormap as cm
+
+        colormap = cm.LinearColormap(
+            ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"],
+            vmin=min(values), vmax=max(values),
+            caption=spec.get("z_label") or value_field,
+        )
 
     centre = [
         sum(p[0] for p in points) / len(points),
         sum(p[1] for p in points) / len(points),
     ]
     fmap = folium.Map(location=centre, zoom_start=10, tiles="OpenStreetMap")
-    for latitude, longitude, label in points:
+    for latitude, longitude, label, value in points:
+        color = colormap(value) if colormap is not None and value is not None else "#1f77b4"
         folium.CircleMarker(
             location=[latitude, longitude],
-            radius=5,
-            color="#1f77b4",
+            radius=6,
+            color=color,
             fill=True,
-            fill_opacity=0.8,
+            fill_color=color,
+            fill_opacity=0.9,
             popup=folium.Popup(label, max_width=300),
             tooltip=label,
         ).add_to(fmap)
+    if colormap is not None:
+        colormap.add_to(fmap)
+    title = spec.get("title") or spec.get("reason") or ""
+    if title:
+        import html
+
+        fmap.get_root().html.add_child(folium.Element(
+            '<div style="position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;'
+            'background:rgba(255,255,255,0.9);padding:6px 14px;border:1px solid #888;border-radius:4px;'
+            f'font:600 16px sans-serif;">{html.escape(str(title))}</div>'
+        ))
 
     if len(points) > 1:
         fmap.fit_bounds([[p[0], p[1]] for p in points])

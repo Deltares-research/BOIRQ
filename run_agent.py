@@ -46,7 +46,7 @@ def main():
             ) from exc
 
     from agent import BOIAgent
-    from agent.agent import get_default_model_name
+    from agent.llm import get_default_model_name
     db = "data/testset VOW AI BER/B2035_Benedenrijn_aslocaties_v01bs.sqlite"
     boi_db = "data/boi_output.sqlite"
     provider = os.getenv("BOI_MODEL_PROVIDER", "ollama")

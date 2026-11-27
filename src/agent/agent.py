@@ -28,13 +28,13 @@ import os
 from pathlib import Path
 from typing import Any, List, Optional
 
-from dotenv import load_dotenv
 from dllmforge.agent_core import SimpleAgent
 from langchain.chat_models.base import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from .executor import make_tools
+from .llm import create_llm, get_default_model_name  # noqa: F401 - re-exported
 from .schema import get_dual_schema_description
 
 
@@ -117,70 +117,9 @@ class _SingleActionLLM(BaseChatModel):
     def _identifying_params(self) -> dict:
         return getattr(self.inner, "_identifying_params", {})
 
-load_dotenv(".env.local")
-load_dotenv()
-
 # ── Providers that require text-based JSON tool routing ───────────────────────
 _TEXT_ROUTING_PROVIDERS = {"deltares", "ollama"}
 
-
-def get_default_model_name(provider: str) -> str | None:
-    """Return the provider-specific model or deployment configured in the environment."""
-    if provider.lower() == "azure-openai":
-        return os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
-    if provider.lower() == "openai":
-        return os.getenv("OPENAI_MODEL_NAME", "gpt-4o")
-    return os.getenv("BOI_MODEL_NAME", "gemma3:latest")
-
-
-def create_llm(
-    model_provider: str | None = None,
-    model_name: str | None = None,
-    temperature: float = 0.1,
-):
-    """Instantiate the LangChain chat model for the given provider."""
-    provider = (model_provider or os.getenv("BOI_MODEL_PROVIDER", "ollama")).lower()
-    name = model_name or get_default_model_name(provider)
-
-    if provider == "deltares":
-        from dllmforge.LLMs.Deltares_LLMs import DeltaresOllamaLLM
-
-        return DeltaresOllamaLLM(
-            base_url="https://chat-api.directory.intra", model_name=name
-        )
-
-    if provider == "ollama":
-        from langchain_ollama import ChatOllama
-
-        return ChatOllama(
-            model=name or os.getenv("OLLAMA_MODEL", "gemma3:latest"),
-            temperature=temperature,
-        )
-
-    if provider == "azure-openai":
-        from langchain_openai import AzureChatOpenAI
-
-        return AzureChatOpenAI(
-            azure_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT"),
-            api_key=os.getenv("AZURE_OPENAI_API_KEY"),
-            azure_deployment=name or os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME"),
-            api_version=os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-01"),
-            temperature=temperature,
-        )
-
-    if provider == "openai":
-        from langchain_openai import ChatOpenAI
-
-        return ChatOpenAI(
-            api_key=os.getenv("OPENAI_API_KEY"),
-            model=name or os.getenv("OPENAI_MODEL_NAME", "gpt-4o"),
-            temperature=temperature,
-        )
-
-    raise ValueError(
-        f"Unknown model_provider '{provider}'. "
-        "Choose from: deltares, ollama, azure-openai, openai."
-    )
 
 
 # ── Example queries to seed the system prompt ────────────────────────────────
@@ -516,6 +455,16 @@ Chainage encoding: last 4 digits of Name ÷ 10 = km.
   Examples: km0252 → 25.2 km,  km1300 → 130.0 km
 
 ═══════════════════════════════════════════════════════════
+BACKGROUND CONTEXT — search_documents() tool
+═══════════════════════════════════════════════════════════
+Use search_documents() for conceptual, terminological, or methodology questions
+that the SQL schema cannot answer directly (e.g. "What is Numerieke
+tijdsintegratie?", "What is Hydra-Ring?", "What are the FBC method's key
+components?"). It searches the indexed Hydra-Ring technical report and returns
+supporting excerpts with source and heading — treat these as background context
+to inform your explanation, never as query results to report as database rows.
+
+═══════════════════════════════════════════════════════════
 WORKFLOW
 ═══════════════════════════════════════════════════════════
 1. Understand the user's question.
@@ -615,12 +564,14 @@ class BOIAgent:
             execute_hrd_sql_tool,
             execute_boi_sql_tool,
             find_location_tool,
+            search_documents_tool,
         ) = make_tools(self.db_path, self.boi_db_path)
         self._agent.add_tool(get_schema_tool)
         self._agent.add_tool(think_tool)
         self._agent.add_tool(execute_hrd_sql_tool)
         self._agent.add_tool(execute_boi_sql_tool)
         self._agent.add_tool(find_location_tool)
+        self._agent.add_tool(search_documents_tool)
 
         # ── Compile workflow ─────────────────────────────────────────────────
         self._agent.compile()
